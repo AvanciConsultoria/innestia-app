@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="INNESTIA — gestão estratégica local"><title>INNESTIA — Workspace</title><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Pular para conteúdo</a>
+<div id="app" class="shell">
+  <aside class="sidebar" aria-label="Navegação principal"><a class="brand" href="#dashboard">INNESTIA<span>decisões com contexto</span></a><nav id="nav" class="nav" aria-label="Seções"><button data-view="dashboard" aria-current="page">Visão geral</button><button data-view="projects">Projetos</button><button data-view="tasks">Tarefas</button><button data-view="priorities">Prioridades</button><button data-view="next-steps">Próximos passos</button></nav><div class="side-status"><span class="dot"></span><span id="api-status">API local não verificada</span></div></aside>
+  <main id="main" class="main" tabindex="-1">
+    <header class="topbar"><div><p class="eyebrow">Workspace executivo</p><h1 id="page-title">Visão geral</h1><p id="context" class="muted">Conecte-se à API staging para começar.</p></div><div class="top-actions"><select id="workspace-select" aria-label="Workspace" disabled><option>Selecione um workspace</option></select><button id="logout" class="button ghost" hidden>Sair</button></div></header>
+    <div id="global-message" role="status" aria-live="polite"></div>
+    <section id="login-panel" class="panel login-panel" aria-labelledby="login-title"><div><p class="eyebrow">Acesso homologação</p><h2 id="login-title">Entre no seu workspace</h2><p class="muted">A sessão usa o token retornado pela API e permanece apenas nesta aba.</p></div><form id="login-form"><label>Email<input name="email" type="email" autocomplete="username" required value="admin@example.com"></label><label>Senha<input name="password" type="password" autocomplete="current-password" required value=""></label><button class="button primary" type="submit">Entrar</button></form><p class="hint">API configurada em <code>https://innestia-os-staging.onrender.com</code></p></section>
+    <section id="workspace-panel" hidden>
+      <div id="loading" class="panel loading" hidden>Carregando dados do workspace…</div>
+      <div id="dashboard-view" class="view"></div><div id="projects-view" class="view" hidden></div><div id="tasks-view" class="view" hidden></div><div id="priorities-view" class="view" hidden></div><div id="next-steps-view" class="view" hidden></div>
+    </section>
+  </main>
+</div>
+<dialog id="project-dialog"><form method="dialog" id="project-form"><div class="dialog-head"><h2>Novo projeto</h2><button class="icon" value="cancel" aria-label="Fechar">×</button></div><label>Nome<input name="name" required maxlength="160"></label><label>Descrição<textarea name="description" rows="3"></textarea></label><button class="button primary" value="default">Criar projeto</button></form></dialog>
+<script type="module" src="app.js"></script>
+</body></html>
