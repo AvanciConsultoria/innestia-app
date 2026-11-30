@@ -31,3 +31,5 @@
   .toolbar input{max-width:none}
   .button{min-height:42px}
 }
+
+.access-links{display:flex;gap:10px;flex-wrap:wrap}.login-panel form .button{width:100%}
