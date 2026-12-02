@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="INNESTIA — gestão estratégica local"><title>INNESTIA — Workspace</title><link rel="stylesheet" href="styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="INNESTIA — gestão estratégica local"><title>INNESTIA — Workspace</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <a class="skip" href="#main">Pular para conteúdo</a>
 <div id="app" class="shell">
-  <aside class="sidebar" aria-label="Navegação principal"><a class="brand" href="#dashboard">INNESTIA<span>decisões com contexto</span></a><div class="nav-scroll"><nav id="nav" class="nav" aria-label="Seções"><button data-view="dashboard" aria-current="page">Visão geral</button><button data-view="projects">Projetos</button><button data-view="tasks">Tarefas</button><button data-view="priorities">Prioridades</button><button data-view="next-steps">Próximos passos</button></nav></div><div class="side-status"><span class="dot"></span><span id="api-status">API local não verificada</span></div></aside>
+  <aside class="sidebar" aria-label="Navegação principal"><a class="brand" href="#dashboard">INNESTIA<span>decisões com contexto</span></a><div class="nav-scroll"><nav id="nav" class="nav" aria-label="Seções; deslize horizontalmente para ver todos os itens" tabindex="0"><button data-view="dashboard" aria-current="page">Visão geral</button><button data-view="projects">Projetos</button><button data-view="tasks">Tarefas</button><button data-view="priorities">Prioridades</button><button data-view="next-steps">Próximos passos</button></nav></div><div class="side-status"><span class="dot"></span><span id="api-status">API local não verificada</span></div></aside>
   <main id="main" class="main" tabindex="-1">
     <header class="topbar"><div><p class="eyebrow">Workspace executivo</p><h1 id="page-title">Visão geral</h1><p id="context" class="muted">Conecte-se à API staging para começar.</p></div><div class="top-actions"><button id="invite-user" class="button ghost" hidden>Convidar tester</button><select id="workspace-select" aria-label="Workspace" disabled><option>Selecione um workspace</option></select><button id="logout" class="button ghost" hidden>Sair</button></div></header>
     <div id="global-message" role="status" aria-live="polite"></div>
