@@ -50,7 +50,8 @@
 
 @media (max-width: 480px){
   /* Narrow phones: show every destination without relying on partially visible overflow. */
-  .nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;padding:2px 0 0;gap:6px}
-  .nav button{width:100%;padding-inline:8px}
+  .nav-scroll{width:100%;min-width:0}
+  .nav{display:grid;width:100%;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;padding:2px 0 0;gap:6px}
+  .nav button{min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere;padding-inline:8px}
   .nav button:last-child{grid-column:1 / -1}
 }
