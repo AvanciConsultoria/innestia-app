@@ -55,3 +55,20 @@
   .nav button{min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere;padding-inline:8px}
   .nav button:last-child{grid-column:1 / -1}
 }
+
+/* Keep inactive views hidden even when a component declares its own display. */
+.login-panel[hidden],
+.view[hidden] { display: none; }
+
+.connection-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+  color: var(--ink);
+}
+.connection-status .dot { flex: 0 0 9px; }
+
+.demo-notice { margin: 0 0 14px; }
+#invite-result label { display: grid; gap: 6px; }
