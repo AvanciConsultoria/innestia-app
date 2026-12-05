@@ -1,18 +1,82 @@
-const API = window.INNESTIA_API_URL || 'https://innestia-os-staging.onrender.com';
-const inviteParams = new URLSearchParams(location.search);
-const state = { token: sessionStorage.getItem('innestia_token') || '', user: null, workspaces: [], workspace: null, projects: [], tasks: [], view: location.hash.slice(1) || 'dashboard', inviteToken: inviteParams.get('invite') || '', inviteEmail: inviteParams.get('email') || '' };
-if (state.inviteToken) history.replaceState({}, document.title, location.pathname + location.hash);
+const productionOrigin = 'https://innestia-database.onrender.com';
+const stagingOrigin = 'https://innestia-os-staging.onrender.com';
+const demoOrigin = 'https://avanciconsultoria.github.io';
+
+function resolveEnvironment(page) {
+  if (page.origin === productionOrigin) return { api: page.origin, demo: false, label: 'Área de trabalho' };
+  if (page.origin === stagingOrigin) return { api: page.origin, demo: true, label: 'Homologação' };
+  if (page.origin === demoOrigin && /^\/innestia-app(?:\/|$)/.test(page.pathname)) {
+    return { api: stagingOrigin, demo: true, label: 'Demonstração' };
+  }
+  if (page.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(page.hostname)) {
+    return { api: page.origin, demo: true, label: 'Teste local' };
+  }
+  return { api: null, demo: false, label: 'Ambiente não configurado' };
+}
+
+const environment = resolveEnvironment(location);
+const API = environment.api;
+const requestSecurity = API === location.origin
+  ? { mode: 'same-origin', credentials: 'same-origin', redirect: 'error' }
+  : { mode: 'cors', credentials: 'omit', redirect: 'error' };
+const hashParams = new URLSearchParams(location.hash.slice(1));
+const inviteParams = hashParams.has('invite') ? hashParams : new URLSearchParams(location.search);
+const allowedEmail = email => !environment.demo || /^[^@\s]+@example\.(invalid|test|com)$/i.test(String(email ?? '').trim());
+const demoEmailError = 'Use somente e-mail e senha fictícios neste ambiente de teste.';
+const state = { token: sessionStorage.getItem('innestia_token') || '', user: null, workspaces: [], workspace: null, projects: [], tasks: [], view: hashParams.has('invite') ? 'dashboard' : location.hash.slice(1) || 'dashboard', inviteToken: inviteParams.get('invite') || '', inviteEmail: inviteParams.get('email') || '' };
+if (inviteParams.has('invite')) history.replaceState({}, document.title, location.pathname + (hashParams.has('invite') ? '' : location.hash));
 const $ = (s) => document.querySelector(s);
 const esc = (v='') => String(v).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 function message(text='', kind=''){ const el=$('#global-message'); el.className=kind; el.textContent=text; }
-async function api(path, options={}) { const headers={'Content-Type':'application/json',...(options.headers||{})}; if(state.token) headers.Authorization=`Bearer ${state.token}`; const response=await fetch(API+path,{...options,headers,...((options.method||"GET").toUpperCase()==="GET"?{cache:"no-store"}:{})}); if(response.status===401){ state.token=''; sessionStorage.removeItem('innestia_token'); showLogin(); throw new Error('Sessão expirada. Entre novamente.'); } const body=response.status===204?null:await response.json().catch(()=>null); if(!response.ok){ const error=new Error(body?.detail || `Erro ${response.status}`); error.status=response.status; throw error; } return body; }
-function showLogin(){ state.inviteToken=''; state.inviteEmail=''; $('#login-panel').hidden=false; $('#request-panel').hidden=true; $('#accept-panel').hidden=true; $('#workspace-panel').hidden=true; $('#logout').hidden=true; $('#invite-user').hidden=true; $('#workspace-select').disabled=true; $('#context').textContent='Acompanhe projetos, prioridades e próximos passos.'; }
+async function api(path, options={}) { if(!API) throw new Error('Acesse a aplicação por um endereço autorizado.'); const headers={'Content-Type':'application/json',...(options.headers||{})}; if(state.token) headers.Authorization=`Bearer ${state.token}`; const response=await fetch(API+path,{...options,...requestSecurity,headers,...((options.method||"GET").toUpperCase()==="GET"?{cache:"no-store"}:{})}); if(response.status===401){ state.token=''; sessionStorage.removeItem('innestia_token'); showLogin(); throw new Error('Sessão expirada. Entre novamente.'); } const body=response.status===204?null:await response.json().catch(()=>null); if(!response.ok){ const error=new Error(body?.detail || `Erro ${response.status}`); error.status=response.status; throw error; } return body; }
+function showLogin(){ clearInviteLink(); state.inviteToken=''; state.inviteEmail=''; $('#login-panel').hidden=false; $('#request-panel').hidden=true; $('#accept-panel').hidden=true; $('#workspace-panel').hidden=true; $('#logout').hidden=true; $('#invite-user').hidden=true; $('#workspace-select').disabled=true; $('#context').textContent='Acompanhe projetos, prioridades e próximos passos.'; }
 function showWorkspace(){ $('#login-panel').hidden=true; $('#request-panel').hidden=true; $('#accept-panel').hidden=true; $('#workspace-panel').hidden=false; $('#logout').hidden=false; $('#invite-user').hidden=false; $('#workspace-select').disabled=false; }
-function showRequest(){ if(!state.token){ showLogin(); message('Entre com uma sessão autorizada para solicitar um convite.','error'); return; } $('#login-panel').hidden=true; $('#request-panel').hidden=false; $('#accept-panel').hidden=true; $('#workspace-panel').hidden=true; $('#request-form').reset(); const select=$('#invite-workspace'); select.innerHTML=state.workspaces.map(w=>`<option value="${esc(w.id)}" ${state.workspace?.id===w.id?'selected':''}>${esc(w.name)}</option>`).join(''); select.disabled=state.workspaces.length===0; if(!state.workspaces.length) message('Nenhum workspace disponível para emitir convite.','error'); }
-function showAccept(){ $('#login-panel').hidden=true; $('#request-panel').hidden=true; $('#accept-panel').hidden=false; $('#workspace-panel').hidden=true; $('#accept-form').email.value=state.inviteEmail; }
+function showRequest(){ if(!state.token){ showLogin(); message('Entre com uma sessão autorizada para solicitar um convite.','error'); return; } $('#login-panel').hidden=true; $('#request-panel').hidden=false; $('#accept-panel').hidden=true; $('#workspace-panel').hidden=true; $('#request-form').reset(); clearInviteLink(); const select=$('#invite-workspace'); select.innerHTML=state.workspaces.map(w=>`<option value="${esc(w.id)}" ${state.workspace?.id===w.id?'selected':''}>${esc(w.name)}</option>`).join(''); select.disabled=state.workspaces.length===0; if(!state.workspaces.length) message('Nenhum workspace disponível para emitir convite.','error'); }
+function showAccept(){ $('#login-panel').hidden=true; $('#request-panel').hidden=true; $('#accept-panel').hidden=false; $('#workspace-panel').hidden=true; $('#accept-email').value=state.inviteEmail; }
 function inviteError(error, operation='accept'){ if(operation==='accept' && error.status===400) return 'Este convite é inválido, expirou ou já foi utilizado. Solicite um novo convite.'; if(operation==='accept' && error.status===409) return 'Já existe uma conta com este email. Use outro convite.'; if(operation==='request' && error.status===401) return 'Entre com uma sessão autorizada para solicitar um convite.'; if(operation==='request' && error.status===409) return 'Já existe uma conta com este email.'; if(error.status===429) return 'Muitas solicitações. Aguarde 60 segundos e tente novamente.'; if(error.status===422) return 'Confira os dados informados e tente novamente.'; return error.message || 'Não foi possível concluir a solicitação.'; }
-async function requestInvite(event){ event.preventDefault(); const form=event.currentTarget; const button=form.querySelector('button[type=submit]'); const formData=new FormData(form); const email=formData.get('email'); const workspace_id=formData.get('workspace_id'); if(!workspace_id){ message('Selecione um workspace para emitir o convite.','error'); return; } button.disabled=true; form.setAttribute('aria-busy','true'); message('Enviando solicitação…'); try{ await api('/auth/invites',{method:'POST',body:JSON.stringify({email,workspace_id})}); form.reset(); message('Solicitação registrada. Verifique seu email para abrir o convite de uso único.','success'); }catch(e){ message(inviteError(e,'request'),'error'); }finally{ button.disabled=false; form.removeAttribute('aria-busy'); } }
-async function acceptInvite(event){ event.preventDefault(); const form=event.currentTarget; const button=form.querySelector('button[type=submit]'); const data=Object.fromEntries(new FormData(form)); if(data.password!==data.confirmPassword){ message('As senhas não coincidem.','error'); return; } if(!state.inviteToken){ message('Link de convite ausente ou inválido. Solicite um novo link.','error'); return; } button.disabled=true; form.setAttribute('aria-busy','true'); message('Definindo senha…'); try{ const auth=await api('/auth/invites/accept',{method:'POST',body:JSON.stringify({token:state.inviteToken,email:data.email,password:data.password})}); state.inviteToken=''; state.inviteEmail=''; state.token=auth.access_token; sessionStorage.setItem('innestia_token',state.token); state.user=await api('/auth/me'); state.workspaces=await api('/workspaces'); if(!state.workspaces.length) throw new Error('Usuário autenticado sem workspace.'); state.workspace=state.workspaces[0]; $('#workspace-select').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join(''); showWorkspace(); await loadWorkspace(); message('Senha definida e acesso liberado.','success'); }catch(e){ message(inviteError(e,'accept'),'error'); }finally{ button.disabled=false; form.removeAttribute('aria-busy'); } }
+function clearInviteLink() {
+  $('#invite-result').hidden = true;
+  $('#invite-link').value = '';
+  $('#invite-expiry').textContent = '';
+}
+
+function showInviteLink(invite) {
+  if (typeof invite?.token !== 'string' || !invite.token) throw new Error('O servidor não devolveu um link de convite.');
+  const url = new URL(location.pathname, location.origin);
+  url.hash = new URLSearchParams({ invite: invite.token }).toString();
+  $('#invite-link').value = url.href;
+  const deadline = Date.parse(invite.expires_at);
+  $('#invite-expiry').textContent = Number.isFinite(deadline)
+    ? 'Expira em ' + new Intl.DateTimeFormat('pt-BR', {
+        dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
+      }).format(deadline) + ' (Brasília).'
+    : 'Prazo não informado pelo servidor.';
+  $('#invite-result').hidden = false;
+}
+
+async function requestInvite(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type=submit]');
+  const formData = new FormData(form);
+  const email = String(formData.get('email') ?? '').trim();
+  const workspace_id = formData.get('workspace_id');
+  if (!API) { message('Acesse a aplicação por um endereço autorizado.', 'error'); return; }
+  if (!allowedEmail(email)) { message(demoEmailError, 'error'); return; }
+  if (!workspace_id) { message('Selecione um espaço de trabalho para emitir o convite.', 'error'); return; }
+  clearInviteLink();
+  button.disabled = true;
+  form.setAttribute('aria-busy', 'true');
+  message('Gerando convite…');
+  try {
+    const invitation = await api('/auth/invites', { method: 'POST', body: JSON.stringify({ email, workspace_id }) });
+    showInviteLink(invitation);
+    form.reset();
+    message('Convite gerado. Nenhum e-mail foi enviado.', 'success');
+  } catch (e) { message(inviteError(e, 'request'), 'error'); }
+  finally { button.disabled = false; form.removeAttribute('aria-busy'); }
+}
+async function acceptInvite(event){ event.preventDefault(); const form=event.currentTarget; const button=form.querySelector('button[type=submit]'); const data=Object.fromEntries(new FormData(form)); if(!API){message('Acesse a aplicação por um endereço autorizado.','error');return;} if(!allowedEmail(data.email)){message(demoEmailError,'error');return;} if(data.password!==data.confirmPassword){ message('As senhas não coincidem.','error'); return; } if(!state.inviteToken){ message('Link de convite ausente ou inválido. Solicite um novo link.','error'); return; } button.disabled=true; form.setAttribute('aria-busy','true'); message('Definindo senha…'); try{ const auth=await api('/auth/invites/accept',{method:'POST',body:JSON.stringify({token:state.inviteToken,email:data.email,password:data.password})}); state.inviteToken=''; state.inviteEmail=''; state.token=auth.access_token; sessionStorage.setItem('innestia_token',state.token); state.user=await api('/auth/me'); state.workspaces=await api('/workspaces'); if(!state.workspaces.length) throw new Error('Usuário autenticado sem workspace.'); state.workspace=state.workspaces[0]; $('#workspace-select').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join(''); showWorkspace(); await loadWorkspace(); message('Senha definida e acesso liberado.','success'); }catch(e){ message(inviteError(e,'accept'),'error'); }finally{ button.disabled=false; form.removeAttribute('aria-busy'); } }
 
 function setLoading(v){ $('#loading').hidden=!v; }
 function statusBadge(task){ const status=task.status||'todo'; const label={todo:'A fazer',in_progress:'Em andamento',done:'Concluída',blocked:'Bloqueada',canceled:'Cancelada',cancelled:'Cancelada'}[status]||status; return `<span class="badge ${status==='done'?'done':''}">${esc(label)}</span>`; }
@@ -41,16 +105,21 @@ function renderTasks(){ $('#tasks-view').innerHTML=`<div class="toolbar"><div><p
 function render(){ ['dashboard','projects','tasks','priorities','next-steps'].forEach(v=>{ $(`#${v}-view`).hidden=state.view!==v; }); $('#page-title').textContent={dashboard:'Visão geral',projects:'Projetos',tasks:'Tarefas',priorities:'Prioridades','next-steps':'Próximos passos'}[state.view]||'Visão geral'; document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false')); if(state.view==='dashboard')renderDashboard(); if(state.view==='projects')renderProjects(); if(state.view==='tasks')renderTasks(); if(state.view==='priorities')$('#priorities-view').innerHTML=`<div class="section-head"><div><p class="eyebrow">Atenção executiva</p><h2>Prioridades</h2></div></div><div class="grid">${sortedActivePriorities().map(t=>`<article class="card priority-card"><div>${priorityBadge(t.priority)} ${statusBadge(t)}</div><h3>${esc(t.title)}</h3><p class="muted">${esc(t.description||'Sem descrição')}</p></article>`).join('')||empty('Nenhuma prioridade pendente.')}</div>`; if(state.view==='next-steps')$('#next-steps-view').innerHTML=`<div class="section-head"><div><p class="eyebrow">Ação recomendada</p><h2>Próximos passos</h2></div></div><div class="card">${renderNextSteps()}</div>`; }
 async function loadWorkspace(){ if(!state.workspace)return; setLoading(true); message(''); try{ const projects=await api('/workspaces/'+state.workspace.id+'/projects'); const tasks=[]; for(const project of projects){ const projectTasks=await api('/projects/'+project.id+'/tasks'); tasks.push(...projectTasks); } state.projects=projects; state.tasks=tasks; $('#context').textContent=state.workspace.name+' · projetos, tarefas e prioridades'; render(); }catch(e){ message(e.message,'error'); throw e; }finally{setLoading(false);} }
 async function updateTask(id,payload){ try{ const updated=await api("/tasks/"+id,{method:"PUT",body:JSON.stringify(payload)}); state.tasks=state.tasks.map(task=>String(task.id)===String(id)?{...task,...payload,...(updated&&typeof updated==="object"?updated:{})}:task); render(); message("Tarefa atualizada.","success"); }catch(e){message(e.message,"error");} }
-async function login(event){ event.preventDefault(); const data=Object.fromEntries(new FormData(event.currentTarget)); message('Conectando…'); try{ const auth=await api('/auth/login',{method:'POST',body:JSON.stringify(data)}); state.token=auth.access_token; sessionStorage.setItem('innestia_token',state.token); state.user=await api('/auth/me'); state.workspaces=await api('/workspaces'); if(!state.workspaces.length)throw new Error('Usuário autenticado sem workspace.'); state.workspace=state.workspaces[0]; $('#workspace-select').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join(''); showWorkspace(); await loadWorkspace(); }catch(e){message(e.message,'error');} }
-$('#login-form').addEventListener('submit',login); $('#request-form').addEventListener('submit',requestInvite); $('#accept-form').addEventListener('submit',acceptInvite); $('#request-access').onclick=showRequest; $('#back-to-login').onclick=showLogin; $('#accept-back').onclick=showLogin; $('#accept-invite').onclick=showAccept; $('#logout').onclick=()=>{state.token='';sessionStorage.removeItem('innestia_token');showLogin();message('Sessão encerrada.','success');}; $('#workspace-select').onchange=async e=>{state.workspace=state.workspaces.find(w=>w.id===e.target.value);await loadWorkspace();}; $('#nav').onclick=e=>{const b=e.target instanceof Element?e.target.closest('button'):null;if(!b)return;state.view=b.dataset.view;location.hash=state.view;render();}; document.body.onclick=e=>{const b=e.target instanceof Element?e.target.closest('[data-go]'):null;if(b){state.view=b.dataset.go;location.hash=state.view;render();}}; $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target instanceof HTMLFormElement?e.target:null;if(!form||!state.workspace)return;const dialog=document.getElementById('project-dialog');const submit=form.querySelector('button[type=submit]');const data=Object.fromEntries(new FormData(form));if(submit)submit.disabled=true;try{await api(`/workspaces/${state.workspace.id}/projects`,{method:'POST',body:JSON.stringify(data)});form.reset();if(dialog?.open)dialog.close();try{await loadWorkspace();message('Projeto criado e lista sincronizada.','success');}catch(refreshError){message(`Projeto criado, mas a lista não atualizou: ${refreshError.message} Atualize novamente antes de tentar criar outro.`, 'error');}}catch(err){message(err.message,'error');}finally{if(submit)submit.disabled=false;}}; window.addEventListener('hashchange',()=>{state.view=location.hash.slice(1)||'dashboard';render();});
+async function login(event){ event.preventDefault(); const data=Object.fromEntries(new FormData(event.currentTarget)); if(!API){message('Acesse a aplicação por um endereço autorizado.','error');return;} if(!allowedEmail(data.email)){message(demoEmailError,'error');return;} message('Conectando…'); try{ const auth=await api('/auth/login',{method:'POST',body:JSON.stringify(data)}); state.token=auth.access_token; sessionStorage.setItem('innestia_token',state.token); state.user=await api('/auth/me'); state.workspaces=await api('/workspaces'); if(!state.workspaces.length)throw new Error('Usuário autenticado sem workspace.'); state.workspace=state.workspaces[0]; $('#workspace-select').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join(''); showWorkspace(); await loadWorkspace(); }catch(e){message(e.message,'error');} }
+$('#login-form').addEventListener('submit',login); $('#request-form').addEventListener('submit',requestInvite); $('#accept-form').addEventListener('submit',acceptInvite); $('#back-to-login').onclick=showLogin; $('#accept-back').onclick=showLogin; $('#logout').onclick=()=>{state.token='';sessionStorage.removeItem('innestia_token');showLogin();message('Sessão encerrada.','success');}; $('#workspace-select').onchange=async e=>{state.workspace=state.workspaces.find(w=>w.id===e.target.value);await loadWorkspace();}; $('#nav').onclick=e=>{const b=e.target instanceof Element?e.target.closest('button'):null;if(!b)return;state.view=b.dataset.view;location.hash=state.view;render();}; document.body.onclick=e=>{const b=e.target instanceof Element?e.target.closest('[data-go]'):null;if(b){state.view=b.dataset.go;location.hash=state.view;render();}}; $('#project-form').onsubmit=async e=>{e.preventDefault();const form=e.target instanceof HTMLFormElement?e.target:null;if(!form||!state.workspace)return;const dialog=document.getElementById('project-dialog');const submit=form.querySelector('button[type=submit]');const data=Object.fromEntries(new FormData(form));if(submit)submit.disabled=true;try{await api(`/workspaces/${state.workspace.id}/projects`,{method:'POST',body:JSON.stringify(data)});form.reset();if(dialog?.open)dialog.close();try{await loadWorkspace();message('Projeto criado e lista sincronizada.','success');}catch(refreshError){message(`Projeto criado, mas a lista não atualizou: ${refreshError.message} Atualize novamente antes de tentar criar outro.`, 'error');}}catch(err){message(err.message,'error');}finally{if(submit)submit.disabled=false;}}; window.addEventListener('hashchange',()=>{state.view=location.hash.slice(1)||'dashboard';render();});
 async function checkApiStatus() {
   const label = $('#api-status'), retry = $('#retry-api-status'), dot = $('.dot');
+  if (!API) {
+    label.textContent = 'Conexão não disponível neste endereço.';
+    retry.hidden = true;
+    return;
+  }
   retry.disabled = true;
   label.textContent = 'Verificando conexão…';
   dot.classList.remove('ok');
   try {
     const response = await fetch(API + '/health', {
-      cache: 'no-store', signal: AbortSignal.timeout(20000)
+      ...requestSecurity, cache: 'no-store', signal: AbortSignal.timeout(20000)
     });
     if (!response.ok || (await response.json())?.status !== 'ok') {
       throw new Error('Conexão não confirmada');
@@ -66,5 +135,14 @@ async function checkApiStatus() {
   }
 }
 $('#retry-api-status').addEventListener('click', checkApiStatus);
+$('#environment-label').textContent = 'INNESTIA OS · ' + environment.label;
+$('#demo-notice').hidden = !environment.demo;
+for (const id of ['login-submit', 'request-submit', 'accept-submit']) {
+  $('#' + id).disabled = !API;
+}
+if (API && !environment.demo) {
+  $('#login-email').autocomplete = 'username';
+  $('#login-password').autocomplete = 'current-password';
+}
 checkApiStatus();
-if(state.inviteToken && !state.token){ showAccept(); } else if(state.token){ (async()=>{try{state.user=await api('/auth/me');state.workspaces=await api('/workspaces');state.workspace=state.workspaces[0];if(state.workspace){$('#workspace-select').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('');showWorkspace();await loadWorkspace();}else showLogin();}catch(e){showLogin();message(e.message,'error');}})(); } else showLogin();
+if(!API){ showLogin(); } else if(state.inviteToken && !state.token){ showAccept(); } else if(state.token){ (async()=>{try{state.user=await api('/auth/me');state.workspaces=await api('/workspaces');state.workspace=state.workspaces[0];if(state.workspace){$('#workspace-select').innerHTML=state.workspaces.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join('');showWorkspace();await loadWorkspace();}else showLogin();}catch(e){showLogin();message(e.message,'error');}})(); } else showLogin();

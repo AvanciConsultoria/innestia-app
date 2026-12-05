@@ -69,3 +69,6 @@
   color: var(--ink);
 }
 .connection-status .dot { flex: 0 0 9px; }
+
+.demo-notice { margin: 0 0 14px; }
+#invite-result label { display: grid; gap: 6px; }

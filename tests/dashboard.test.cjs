@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const read = file => readFileSync(join(__dirname, '..', file), 'utf8');
 
 /* Run the real browser entry script in a minimal DOM double, with no network. */
-function startApp(fetchResponses = [true]) {
+function startApp(fetchResponses = [true], page = 'https://innestia-database.onrender.com/') {
   const nodes = new Map();
   const element = selector => {
     if (!nodes.has(selector)) {
@@ -25,22 +25,31 @@ function startApp(fetchResponses = [true]) {
     }
     return nodes.get(selector);
   };
-  const urls = [];
+  const urls = [], requests = [], replacements = [];
   const sandbox = vm.createContext({
-    window: { INNESTIA_API_URL: 'https://test.invalid', addEventListener() {} },
-    location: { search: '', hash: '', pathname: '/' },
+    window: { INNESTIA_API_URL: 'https://untrusted.invalid', addEventListener() {} },
+    location: new URL(page),
+    history: { replaceState(_state, _title, url) { replacements.push(url); } },
     sessionStorage: { getItem: () => null },
     document: { querySelector: element, querySelectorAll: () => [], body: {} },
-    URLSearchParams, AbortSignal,
-    async fetch(url) {
+    URL, URLSearchParams, AbortSignal, Intl,
+    FormData: class {
+      constructor(form) { this.values = Object.entries(form.data); }
+      get(name) { return this.values.find(([key]) => key === name)?.[1] ?? null; }
+      [Symbol.iterator]() { return this.values[Symbol.iterator](); }
+    },
+    async fetch(url, options) {
       urls.push(url);
+      requests.push(options);
       assert.ok(fetchResponses.length, 'Unexpected fetch');
-      return { ok: fetchResponses.shift(), json: async () => ({ status: 'ok' }) };
+      const response = fetchResponses.shift();
+      if (typeof response === 'object') return response;
+      return { ok: response, json: async () => ({ status: 'ok' }) };
     }
   });
   const execute = script => vm.runInContext(script, sandbox);
   execute(read('app.js'));
-  return { execute, element, urls };
+  return { execute, element, urls, requests, replacements };
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -94,7 +103,7 @@ test('entry checks health and offers a working retry after failure', async () =>
   assert.equal(element('#api-status').textContent, 'Conexão disponível');
   assert.equal(element('.dot').classList.contains('ok'), true);
   assert.equal(element('#retry-api-status').hidden, true);
-  assert.deepEqual(urls, ['https://test.invalid/health', 'https://test.invalid/health']);
+  assert.deepEqual(urls, ['https://innestia-database.onrender.com/health', 'https://innestia-database.onrender.com/health']);
 });
 
 test('login markup has no demo email and preserves hidden panels and accessible connection status', () => {
@@ -134,4 +143,68 @@ test('dedicated Prioridades view uses canonical active order and preserves cards
     'Prazo inválido alta', 'Sem prazo média', 'Prazo próximo baixa', 'Prazo vencido baixa'
   ]);
   assert.doesNotMatch(panel.innerHTML, /Cancelada alta|Cancelada histórica|Concluída alta/);
+});
+
+test('production Render uses exact same-origin HTTPS and never honors external API overrides', async () => {
+  const { execute, element, urls, requests } = startApp([true, true]);
+  await settle();
+  assert.equal(element('#demo-notice').hidden, true);
+  assert.equal(element('#login-password').autocomplete, 'current-password');
+  await execute("api('/auth/login', { method: 'POST', body: '{}' })");
+  assert.deepEqual(urls, [
+    'https://innestia-database.onrender.com/health',
+    'https://innestia-database.onrender.com/auth/login'
+  ]);
+  assert.ok(requests.every(r => r.mode === 'same-origin' && r.redirect === 'error'));
+});
+
+test('GitHub Pages uses staging only and blocks non-demo identities before authentication fetch', async () => {
+  const { execute, element, urls, requests } = startApp([true], 'https://avanciconsultoria.github.io/innestia-app/');
+  await settle();
+  assert.equal(element('#demo-notice').hidden, false);
+  assert.deepEqual(urls, ['https://innestia-os-staging.onrender.com/health']);
+  assert.equal(requests[0].credentials, 'omit');
+  assert.equal(requests[0].redirect, 'error');
+  assert.equal(execute("allowedEmail('qa@example.test')"), true);
+  assert.equal(execute("allowedEmail('qa@example.invalid')"), true);
+  assert.equal(execute("allowedEmail('qa@example.com')"), true);
+  assert.equal(execute("allowedEmail('qa@example.test.evil.invalid')"), false);
+  await execute("login({ preventDefault() {}, currentTarget: { data: { email: 'pessoa@innestia.com.br' } } })");
+  assert.match(element('#global-message').textContent, /fictícios/);
+  assert.equal(urls.length, 1);
+});
+
+test('unknown or insecure public origins do not contact an API or enable login', async () => {
+  for (const origin of ['http://innestia-database.onrender.com/', 'https://untrusted.invalid/', 'https://avanciconsultoria.github.io/outra/']) {
+    const { execute, element, urls } = startApp([], origin);
+    await settle();
+    assert.equal(element('#login-submit').disabled, true);
+    await assert.rejects(execute("api('/auth/login')"), /endereço autorizado/);
+    assert.deepEqual(urls, []);
+  }
+});
+
+test('invitation produces a same-app fragment link, does not promise email and removes token from address', async () => {
+  const token = 'synthetic-token-only';
+  const { execute, element, urls } = startApp([
+    true,
+    { status: 201, ok: true, json: async () => ({ token, expires_at: '2026-12-05T18:00:00Z' }) }
+  ]);
+  await settle();
+  await execute("requestInvite({preventDefault(){},currentTarget:{data:{email:'qa@example.test',workspace_id:'id-de-teste'},querySelector(){return {}},setAttribute(){},removeAttribute(){},reset(){}}})");
+  const generated = new URL(element('#invite-link').value);
+  assert.equal(generated.origin, 'https://innestia-database.onrender.com');
+  assert.equal(generated.search, '');
+  assert.equal(generated.hash, '#invite=' + token);
+  assert.equal(element('#invite-result').hidden, false);
+  assert.match(element('#invite-expiry').textContent, /Brasília/);
+  assert.match(element('#global-message').textContent, /Nenhum e-mail foi enviado/);
+  assert.deepEqual(urls, ['https://innestia-database.onrender.com/health', 'https://innestia-database.onrender.com/auth/invites']);
+  for (const url of [generated.href, generated.origin + '/?invite=' + token + '&email=qa%40example.test']) {
+    const recipient = startApp([true], url);
+    assert.equal(recipient.execute('state.inviteToken'), token);
+    assert.equal(recipient.execute('state.view'), 'dashboard');
+    assert.deepEqual(recipient.replacements, ['/']);
+    assert.equal(recipient.element('#accept-panel').hidden, false);
+  }
 });
