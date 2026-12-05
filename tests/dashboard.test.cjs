@@ -119,3 +119,19 @@ test('task list translates urgent and both spellings of canceled without marking
   assert.equal([...table.matchAll(/>Cancelada<\/span>/g)].length, 2);
   assert.doesNotMatch(table, /task-status|A fazer/);
 });
+
+test('dedicated Prioridades view uses canonical active order and preserves cards', () => {
+  const { execute, element } = startApp();
+  execute('state.tasks = ' + JSON.stringify(entries));
+  execute("state.view = 'priorities'; render()");
+  const panel = element('#priorities-view');
+  assert.equal(panel.hidden, false);
+  assert.equal(element('#dashboard-view').hidden, true);
+  assert.equal(element('#page-title').textContent, 'Prioridades');
+  assert.equal([...panel.innerHTML.matchAll(/<article class="card priority-card">/g)].length, 7);
+  assert.deepEqual(titles(panel.innerHTML), [
+    'Prazo próximo urgente', 'Prazo posterior alta', 'Prazo próximo alta',
+    'Prazo inválido alta', 'Sem prazo média', 'Prazo próximo baixa', 'Prazo vencido baixa'
+  ]);
+  assert.doesNotMatch(panel.innerHTML, /Cancelada alta|Cancelada histórica|Concluída alta/);
+});
